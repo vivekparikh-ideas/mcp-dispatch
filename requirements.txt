@@ -1,0 +1,16 @@
+# mcp-dispatch: the Dispatcher, guard, validator and evaluation tools. Tested on Python 3.12.
+pydantic>=2.14,<3           # strict JSON-RPC 2.0 envelope models
+jsonschema>=4.26,<5         # checks arguments against each tool's inputSchema
+tokenizers>=0.23,<1         # Qwen tokenizer for real token counts / the input budget
+pyyaml>=6.0.3,<7            # src.evals.build_public_set
+
+# Model backends, install the one you use:
+#   transformers backend (default): torch, transformers, peft (for a LoRA adapter)
+#   vLLM backend (GPU servers):     vllm
+# Hosted-model comparison (src.evals.hosted): anthropic
+
+# --- Dev ---
+mcp>=2.3,<3                 # tests pass mcp.types.Tool objects to the Dispatcher
+pytest>=9.2,<10
+pytest-asyncio>=1.5,<2
+ruff>=0.14

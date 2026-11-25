@@ -1,0 +1,14 @@
+# Tool config only. Install dependencies from requirements.txt.
+# Run modules from the repo root, e.g. `python -m src.evals.score --help`.
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
