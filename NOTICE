@@ -1,0 +1,8 @@
+mcp-dispatch
+Copyright 2026 Vivek Parikh
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The released model weights are a LoRA adapter for, and a merge with, Qwen/Qwen3-1.7B
+(https://huggingface.co/Qwen/Qwen3-1.7B), which is licensed under the Apache License,
+Version 2.0. Use of the merged weights is also subject to that model's licence.
