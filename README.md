@@ -4,7 +4,7 @@
 
 A local **tool-call compiler** for the [Model Context Protocol (MCP)](https://modelcontextprotocol.io). It turns a natural-language request into a strictly valid MCP JSON-RPC 2.0 `tools/call` payload. It does this with a small fine-tuned open model (Qwen3 1.7B) running on your own machine, so every tool schema doesn't have to go to a cloud LLM on every turn.
 
-> **Status:** pre-release. The prompt format, guardrails, output gate, serve-time guard, benchmark harness and the `mcp_dispatch` package are built and tested. The release candidate adapter is trained and benchmarked (see [Benchmark](#benchmark)); no weights are published yet. Speed is measured on a server GPU (see [Speed](#speed)); laptops are not measured yet.
+> **Status:** v0.1. Weights: [merged](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b) · [LoRA adapter](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-lora) · public test set: [dataset](https://huggingface.co/datasets/vivekparikh-ideas/mcp-dispatch-public-test). Speed is measured on a server GPU (see [Speed](#speed)); laptops are not measured yet.
 
 ---
 
@@ -151,8 +151,8 @@ python -m pytest -q          # optional: the test suite
 ```python
 from mcp_dispatch import Dispatcher
 
-dispatcher = Dispatcher.from_pretrained()          # merged weights (Hugging Face name set at release)
-# or: Dispatcher.from_pretrained("Qwen/Qwen3-1.7B", adapter="<adapter repo or folder>")
+dispatcher = Dispatcher.from_pretrained()          # merged weights: vivekparikh-ideas/mcp-dispatch-qwen3-1.7b
+# or: Dispatcher.from_pretrained("Qwen/Qwen3-1.7B", adapter="vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-lora")
 # GPU servers: Dispatcher.from_pretrained(..., backend="vllm")  # about twice as fast
 
 tools = shortlist_from_your_tool_search(request)    # MCP tool dicts or mcp.types.Tool, best first
@@ -210,8 +210,9 @@ of three validated shapes, so a description cannot make it produce prose or call
 4. ~~Second training round: no-tool rows for requests that no candidate can do~~ (done)
 5. ~~Comparison with larger open models and hosted models~~ (done)
 6. ~~End-to-end benchmark with a tool search in front~~ (done)
-7. First release: adapter + merged 16-bit weights, model card, public test set
+7. ~~First release: adapter + merged 16-bit weights, model card, public test set~~ (done)
 8. Packaging with LiteLLM / FastMCP examples (~~server-GPU speed measured~~); laptop speed and quantized builds if needed
+9. A pip-installable package (`pip install mcp-dispatch`)
 
 ## License
 

@@ -46,7 +46,7 @@ from src.prompt.student import (
 )
 from src.validator.guard import guard
 
-DEFAULT_MODEL = "PLACEHOLDER/mcp-dispatch-qwen3-1.7b"     # merged 16-bit weights (set at release)
+DEFAULT_MODEL = "vivekparikh-ideas/mcp-dispatch-qwen3-1.7b"     # merged 16-bit weights
 MAX_TOOLS = 5
 
 # (prompt text) -> (generated text, generated token count, finish reason: "stop" | "length")
@@ -155,7 +155,7 @@ class Dispatcher:
                         backend: Literal["transformers", "vllm"] = "transformers",
                         device: str | None = None, max_new_tokens: int = 256, **kwargs: Any) -> Dispatcher:
         """Load merged weights (`model`), or the base model plus a LoRA `adapter`:
-        `Dispatcher.from_pretrained("Qwen/Qwen3-1.7B", adapter="<adapter repo or folder>")`."""
+        `Dispatcher.from_pretrained("Qwen/Qwen3-1.7B", adapter="vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-lora")`."""
         if adapter and model == DEFAULT_MODEL:
             model = STUDENT_MODEL
         make = {"transformers": _transformers, "vllm": _vllm}[backend]
