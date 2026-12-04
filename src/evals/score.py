@@ -12,6 +12,10 @@ one configuration. A row with no output counts as wrong (missing), never as skip
 the raw model text, and writes <outputs>.guarded.report.json / .guarded.rows.jsonl next to the
 plain files. The plain report is the model's number; the guarded report is the system's number.
 A rejected output stays wrong (non-compliant) but is never executed.
+
+--tools catalog.json validates against the ORIGINAL schemas of each row's candidate_ids (a JSON
+list of tools with "id", "name", "description", "inputSchema"), as the released Dispatcher does,
+and writes <outputs>.full.* files. Without it, the trimmed schemas in the prompt are used.
 """
 
 from __future__ import annotations
@@ -35,7 +39,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="score only rows that have an output (smoke tests); default: missing = wrong")
     ap.add_argument("--guard", action="store_true",
                     help="score the output after the serve-time guard (writes *.guarded.* files)")
+    ap.add_argument("--tools", type=Path, default=None,
+                    help="tool catalog: validate against original schemas (writes *.full.* files)")
     args = ap.parse_args(argv)
+    tools = ({t["id"]: t for t in json.loads(args.tools.read_text(encoding="utf-8"))}
+             if args.tools else None)
 
     rows = read_rows(args.test)
     outputs = {o["id"]: o for o in read_rows(args.outputs)}
@@ -47,10 +55,10 @@ def main(argv: list[str] | None = None) -> int:
         o = outputs.get(r["id"], {"raw": "", "gen_tokens": None, "finish": "missing"})
         raw = o["raw"]
         if args.guard:
-            g = guard(raw, gate_candidates(r))
+            g = guard(raw, gate_candidates(r, tools))
             actions[r["id"]] = g.action
             raw = g.output if g.output is not None else raw
-        scores.append(score_row(r, raw, o.get("gen_tokens"), o.get("finish") == "length"))
+        scores.append(score_row(r, raw, o.get("gen_tokens"), o.get("finish") == "length", tools))
 
     meta_path = args.outputs.with_suffix(".meta.json")
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
@@ -58,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     if meta.get("test_sha256") and meta["test_sha256"] != test_sha:
         raise SystemExit("the outputs were generated for a different version of the test file")
     rep = {"test": str(args.test), "test_sha256": test_sha, "missing_outputs": missing,
-           "partial": args.allow_partial,
+           "partial": args.allow_partial, "schemas": "original" if tools else "prompt",
            "run": {k: meta.get(k) for k in ("model", "revision", "adapter", "backend", "dtype")}
            | {"gpu": meta.get("environment", {}).get("gpu")},
            **report(scores)}
@@ -68,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
             c: dict(Counter(actions[r["id"]] for r in rows if r["class"] == c))
             for c in sorted({r["class"] for r in rows})}
     base = args.outputs.with_suffix("")
+    if tools:
+        base = base.with_name(base.name + ".full")
     if args.guard:
         base = base.with_name(base.name + ".guarded")
     Path(f"{base}.report.json").write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")

@@ -103,3 +103,34 @@ def test_shortlist_cut_to_five_then_to_the_token_budget():
         d.dispatch("x", [big_tool(0, 400)])
     with pytest.raises(ValueError):
         d.dispatch("x", [TIME, TIME])
+
+
+ITEM = {"name": "lookup_item", "description": "Read one item by its identifier.",
+        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["item_id"],
+                        "properties": {"item_id": {"type": "string", "format": "uri",
+                                                   "pattern": "^urn:inventory:[0-9]+$"}}}}
+
+
+def call(name, args):
+    import json
+    return json.dumps({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": name, "arguments": args}})
+
+
+def test_guard_checks_the_original_schema_not_the_trimmed_one():
+    d, prompts = make(call("lookup_item", {"item_id": "https://example.org/item"}))
+    assert "pattern" not in prompts and "urn:inventory" not in d.fit("x", [ITEM])[0]["inputSchema"].__repr__()
+    r = d.dispatch("look up the item", [ITEM])
+    assert r.action == "reject" and r.errors                  # the dropped pattern is still enforced
+    d, _ = make(call("lookup_item", {"item_id": "urn:inventory:42"}))
+    assert d.dispatch("look up urn:inventory:42", [ITEM]).action == "pass"
+
+
+def test_tools_cut_from_the_prompt_cannot_be_called():
+    d, _ = make(call("get_time_6", {"tz": "UTC"}))
+    many = [{**TIME, "name": f"get_time_{i}"} for i in range(8)]
+    r = d.dispatch("time in UTC?", many)
+    assert "get_time_6" not in r.tools_shown and r.action == "reject"
+    large = [big_tool(i, 12) for i in range(5)]
+    d, _ = make(call("tool_4", {}))
+    r = d.dispatch("fill tool 4", large)
+    assert "tool_4" not in r.tools_shown and r.action == "reject"

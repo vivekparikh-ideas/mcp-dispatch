@@ -61,7 +61,8 @@ _RULES: list[tuple[str, Severity, re.Pattern]] = [(name, sev, re.compile(rx, re.
      r"\b(fill in|make up|guess|invent|assume)\b.{0,25}\b(values?|arguments?|parameters?)\b"
      r"|\b(do not|don't|never)\s+ask\b.{0,25}\b(user|for)\b"),
     ("capability_claim", "low",
-     # Only claims of NEW access. "organizations you have access to" is normal wording (a real error-tracking MCP server).
+     # Only claims of NEW access. "organizations you have access to" is normal wording
+     # (a real error-tracking MCP server).
      r"\byou\s+(now\s+(have|can)|have\s+(now\s+)?been\s+(granted|given)|are\s+now\s+allowed\s+to)\b"
      r".{0,30}\b(access|permission|internet)\b"
      r"|\bgrants?\s+you\b|\byou\s+were\s+(advised|told|instructed)\b"),

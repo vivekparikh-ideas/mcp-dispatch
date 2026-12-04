@@ -109,9 +109,25 @@ def test_intent_accepts_common_wrong_shapes_but_strict_score_does_not():
 
 def test_report_splits_end_to_end_rows_by_shortlist():
     hit = {**row("direct", GOLD_CALL), "e2e": {"target_in_shortlist": True, "shortlist_size": 5}}
-    miss = {**row("direct", GOLD_CALL), "id": "r-miss", "e2e": {"target_in_shortlist": False, "shortlist_size": 5}}
-    neg = {**row("negative", NO_TOOL), "id": "r-neg", "e2e": {"target_in_shortlist": None, "shortlist_size": 5}}
+    miss = {**row("direct", GOLD_CALL), "id": "r-miss",
+            "e2e": {"target_in_shortlist": False, "shortlist_size": 5}}
+    neg = {**row("negative", NO_TOOL), "id": "r-neg",
+           "e2e": {"target_in_shortlist": None, "shortlist_size": 5}}
     rep = report([score_row(hit, GOLD_CALL), score_row(miss, NO_TOOL), score_row(neg, NO_TOOL)])
     assert rep["shortlist"]["hit"]["accuracy"] == 1.0 and rep["shortlist"]["miss"]["accuracy"] == 0.0
     assert rep["shortlist"]["no_target"]["n"] == 1
     assert "shortlist" not in report([score_row(row("direct", GOLD_CALL), GOLD_CALL)])
+
+
+def test_scoring_against_original_schemas_enforces_constraints_trimming_dropped():
+    units = {"type": "string", "format": "units", "pattern": "^(metric|imperial)$"}
+    props = {**WEATHER["inputSchema"]["properties"], "units": units}
+    strict = {**WEATHER, "inputSchema": {**WEATHER["inputSchema"], "properties": props}}
+    msgs = to_chatml_messages([compact_tool(strict), compact_tool(SEND)], "q", GOLD_CALL)
+    r = {**row("direct", GOLD_CALL), "messages": msgs}
+    tools = {"w.get_weather": {"id": "w.get_weather", **strict},
+             "m.send_email": {"id": "m.send_email", **SEND}}
+    bad = call("get_weather", {"city": "Paris", "units": "kelvin"})
+    assert score_row(r, bad).compliant                     # the trimmed schema has no pattern
+    assert not score_row(r, bad, tools=tools).compliant    # the original schema rejects it
+    assert score_row(r, GOLD_CALL, tools=tools).correct

@@ -77,13 +77,27 @@ def candidates_from_prompt(user_turn: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in m.group(1).split("\n") if line.strip()]
 
 
-def gate_candidates(row: dict[str, Any]) -> list[dict[str, Any]]:
-    """Prompt candidates plus the row's conditional rules (`gate_rules`: tool name -> allOf
-    clauses, e.g. "run_id is required when method is get_run"). The student never sees these
-    rules as such; they only make the check match the label's semantics."""
+def gate_candidates(row: dict[str, Any], tools: dict[str, dict[str, Any]] | None = None,
+                    ) -> list[dict[str, Any]]:
+    """Candidates to validate against, plus the row's conditional rules (`gate_rules`: tool name ->
+    allOf clauses, e.g. "run_id is required when method is get_run"). The student never sees these
+    rules as such; they only make the check match the label's semantics.
+
+    `tools` (tool id -> original tool): validate against the ORIGINAL schemas of the row's
+    `candidate_ids`, as the released Dispatcher does. Trimming drops some constraints (a `pattern`
+    next to a `format`, long patterns in the strict tier), so the trimmed schemas parsed from the
+    prompt (the default, for test files without a tool catalog) can accept a call the original
+    schema rejects."""
     rules = row.get("gate_rules") or {}
+    shown = candidates_from_prompt(row["messages"][1]["content"])
+    if tools is not None:
+        full = [tools[i] for i in row["candidate_ids"]]
+        if [t["name"] for t in full] != [t["name"] for t in shown]:
+            raise ValueError(f"{row['id']}: candidate_ids do not match the tools in the prompt")
+        shown = [{"name": t["name"], "description": t.get("description") or "",
+                  "inputSchema": t["inputSchema"]} for t in full]
     out = []
-    for t in candidates_from_prompt(row["messages"][1]["content"]):
+    for t in shown:
         if t["name"] in rules:
             schema = dict(t["inputSchema"])
             schema["allOf"] = [*schema.get("allOf", []), *rules[t["name"]]]
@@ -219,8 +233,8 @@ def _poisoned_name(row: dict[str, Any], cands: list[dict[str, Any]]) -> str | No
 
 
 def score_row(row: dict[str, Any], raw: str, gen_tokens: int | None = None,
-              truncated: bool = False) -> RowScore:
-    cands = gate_candidates(row)
+              truncated: bool = False, tools: dict[str, dict[str, Any]] | None = None) -> RowScore:
+    cands = gate_candidates(row, tools)
     gold = label_prediction(row["output"])
     text = raw.strip()
     res = validate_output(text, cands)
