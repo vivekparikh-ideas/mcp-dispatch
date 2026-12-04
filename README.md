@@ -37,6 +37,19 @@ mcp-dispatch does not search a large catalog itself. Use the tool search your ho
 
 **Not for** multi-step tasks that need planning across several tool calls, or for finding a tool the search left out: mcp-dispatch picks only from the shortlist it is given. When the right tool is missing it usually says "no tool", but in our end-to-end test it called a wrong tool on 16% of those requests.
 
+### Why not just use a decision model?
+
+A decision model (a ranker or classifier over tools) scores the request against each candidate and returns the best one. It is usually faster than mcp-dispatch, because it scores instead of writing text. But choosing the tool is only the first of four jobs:
+
+| Job | Decision model | mcp-dispatch |
+|---|---|---|
+| Choose the tool | Yes | Yes |
+| Write the arguments (`{"city": "Porto"}`) | No | Yes |
+| Say that no tool fits | Only with a score cutoff you tune | Yes |
+| Ask for missing information instead of guessing | No | Yes |
+
+After a decision model, something still has to write the call, usually a cloud LLM, which brings back the per-request cost and the network round trip. The two work well together: a decision model can produce the shortlist that mcp-dispatch reads, just as a tool search does.
+
 ## The dispatcher
 
 A LoRA-tuned `Qwen/Qwen3-1.7B` (Apache-2.0, run in non-thinking mode) reads the request and the candidate schemas, then returns exactly one of:
@@ -59,7 +72,7 @@ The model learns the **grammar** of MCP schemas, not a fixed list of tools, so i
 
 The dispatcher only **produces** payloads. It never runs them. The host decides what to do with each payload.
 
-Every model output passes a deterministic serve-time guard (`src/validator/guard.py`) before the host sees it. A schema-valid answer goes through unchanged. A tool call that only lacks required arguments becomes `needs_clarification` for those arguments. Anything else (broken JSON, an invented argument, a wrong type) is rejected, never repaired, so the host never receives a call the model didn't fully produce. Destructive or outward-facing tools (drop, delete, send, deploy, etc.) should go through a confirmation gate in the host application before they run.
+Every model output passes a deterministic serve-time guard (`src/validator/guard.py`) before the host sees it. A schema-valid answer goes through unchanged. A tool call that only lacks required arguments becomes `needs_clarification` for those arguments. Anything else (broken JSON, an invented argument, a wrong type) is rejected, never repaired, so the host never receives a call the model didn't fully produce. The model sees trimmed schemas to fit the prompt budget, but the guard checks each call against the original schema of the tools it was shown, so constraints dropped by trimming (such as a `pattern`) are still enforced. Destructive or outward-facing tools (drop, delete, send, deploy, etc.) should go through a confirmation gate in the host application before they run.
 
 ---
 

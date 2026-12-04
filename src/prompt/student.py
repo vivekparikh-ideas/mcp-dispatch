@@ -12,7 +12,8 @@ Trimming rules (applied to every tool, at training AND serve time):
     requirement ("Required for 'run_workflow' method", "only used when ...") are always kept,
     because conditional-requirement labels depend on the model seeing them.
   - A `pattern` next to a `format` is dropped: the format already says it (one real issue tracker's
-    date-time regex alone is ~240 tokens). The gate still validates against the full pattern.
+    date-time regex alone is ~240 tokens). Trimming is for the prompt only: the Dispatcher's guard
+    validates against the original schemas, so dropped patterns are still enforced.
   - Kept as-is: types, enums, defaults, `required`, bounds, formats, other patterns.
 
 Strict tier, only for tools whose trimmed JSON is still over LARGE_TOOL_CHARS (~450 tokens; a

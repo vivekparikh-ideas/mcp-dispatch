@@ -21,7 +21,9 @@ Design (one model call, everything else deterministic):
      and the prompt is rendered by the same function the model was trained and benchmarked with.
   3. Greedy decoding, at most max_new_tokens.
   4. Every output goes through the serve-time guard (src.validator.guard): pass, clarify, or
-     reject. A rejected output is never repaired.
+     reject. A rejected output is never repaired. The guard checks the ORIGINAL schemas of the
+     tools the model was shown (trimming drops some constraints, e.g. a `pattern` next to a
+     `format`); tools outside the shown list are never valid choices.
 
 mcp-dispatch never runs a tool. It writes the call; the host decides whether to run it, and should
 put destructive or outward-facing tools behind a confirmation step.
@@ -121,7 +123,15 @@ class Dispatcher:
         """The compacted tools the model will see: first max_tools, then trimmed to the budget.
         `compacted=True`: the tools are already in prompt form (e.g. parsed from a stored benchmark
         prompt), so they are used as they are; trimming twice is not a no-op ("…" becomes "...")."""
-        compact = [as_tool_dict(t) if compacted else compact_tool(as_tool_dict(t)) for t in tools]
+        return self._fit(request, tools, compacted=compacted)[0]
+
+    def _fit(self, request: str, tools: Sequence[Any], *,
+             compacted: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """(compacted tools shown to the model, their original tools, same order). Trimming drops
+        constraints the guard must still check (a `pattern` next to a `format`, long patterns in the
+        strict tier), so the guard validates against the originals of the shown tools only."""
+        originals = [as_tool_dict(t) for t in tools]
+        compact = originals if compacted else [compact_tool(t) for t in originals]
         names = [t["name"] for t in compact]
         if len(set(names)) != len(names):
             raise ValueError(f"duplicate tool names in the shortlist: {names}")
@@ -130,7 +140,7 @@ class Dispatcher:
             shown.pop()
         if compact and not shown:
             raise ToolTooLargeError(f"tool {names[0]!r} plus the request exceeds {self.budget} tokens")
-        return shown
+        return shown, originals[: len(shown)]
 
     # ---------------- dispatch ----------------
 
@@ -138,10 +148,10 @@ class Dispatcher:
         """One request + its shortlist (best first) -> a guarded Result. An empty shortlist is valid:
         the model can then only answer {"tool":null}. `compacted`: see `fit`."""
         start = time.perf_counter()
-        shown = self.fit(request, tools, compacted=compacted)
+        shown, originals = self._fit(request, tools, compacted=compacted)
         prompt = render_prompt(STUDENT_SYSTEM_PROMPT, render_user_turn(shown, request))
         raw, n_gen, finish = self._generate(prompt)
-        g = guard(raw, shown)
+        g = guard(raw, originals)        # full schemas, but only of the tools the model was shown
         return Result(action=g.action, kind=g.kind, output=json.loads(g.output) if g.output else None,
                       raw=raw, tools_shown=[t["name"] for t in shown], errors=g.errors,
                       prompt_tokens=self.prompt_tokens(shown, request), gen_tokens=n_gen, finish=finish,
@@ -155,7 +165,8 @@ class Dispatcher:
                         backend: Literal["transformers", "vllm"] = "transformers",
                         device: str | None = None, max_new_tokens: int = 256, **kwargs: Any) -> Dispatcher:
         """Load merged weights (`model`), or the base model plus a LoRA `adapter`:
-        `Dispatcher.from_pretrained("Qwen/Qwen3-1.7B", adapter="vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-lora")`."""
+        `Dispatcher.from_pretrained("Qwen/Qwen3-1.7B",
+                                    adapter="vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-lora")`."""
         if adapter and model == DEFAULT_MODEL:
             model = STUDENT_MODEL
         make = {"transformers": _transformers, "vllm": _vllm}[backend]
