@@ -150,6 +150,8 @@ One request at a time through `Dispatcher.dispatch` (shortlist fitting, prompt, 
 
 Ranges span `public_test` and 300 `test_unseen` rows (`python -m src.evals.latency`). Use vLLM on GPU servers. Laptops and consumer GPUs are not measured yet. Prompts are small: a median of 535 input tokens on `test_unseen` and 286 on `public_test` (hard cap 1,024). Nothing leaves the machine.
 
+**Community CPU result.** A community member ran the released checkpoint on an AMD EPYC cloud VM (8 PyTorch threads, BF16, no GPU): a warm median of 4.3 s per request, 7.7 s from a fresh process, and 3.87 GiB peak RAM, on 24 public test cases with the tool name added to each request ([forum post](https://discuss.huggingface.co/t/mcp-dispatch-a-1-7b-model-that-picks-the-mcp-tool-and-writes-the-call-locally/193015/15)). This is a community CPU result, not a laptop benchmark.
+
 ## Usage
 
 Install the dependencies, plus the backend you use (`torch transformers peft`, or `vllm`), and download the Qwen tokenizer used to count prompt tokens (or point `QWEN_TOKENIZER_PATH` at a copy):
