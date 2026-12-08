@@ -4,7 +4,7 @@
 
 A local **tool-call compiler** for the [Model Context Protocol (MCP)](https://modelcontextprotocol.io). It turns a natural-language request into a strictly valid MCP JSON-RPC 2.0 `tools/call` payload. It does this with a small fine-tuned open model (Qwen3 1.7B) running on your own machine, so every tool schema doesn't have to go to a cloud LLM on every turn.
 
-> **Status:** v0.1. Weights: [merged](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b) · [LoRA adapter](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-lora) · public test set: [dataset](https://huggingface.co/datasets/vivekparikh-ideas/mcp-dispatch-public-test). Speed is measured on a server GPU (see [Speed](#speed)); laptops are not measured yet.
+> **Status:** v0.1. Weights: [merged](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b) · [LoRA adapter](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-lora) · [GGUF](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-GGUF) · public test set: [dataset](https://huggingface.co/datasets/vivekparikh-ideas/mcp-dispatch-public-test). Speed is measured on a server GPU (see [Speed](#speed)); on a laptop, only the GGUF build is measured (see [Run with Ollama](#run-with-ollama-gguf)).
 
 ---
 
@@ -148,7 +148,7 @@ One request at a time through `Dispatcher.dispatch` (shortlist fitting, prompt, 
 | mcp-dispatch, `transformers` (default) | 1.45–1.74 s | 2.5–2.6 s | 3.0–4.8 s |
 | Claude Haiku 5.5 over its API, for comparison | 0.76–0.79 s | 1.2–2.5 s | 2.2–3.8 s |
 
-Ranges span `public_test` and 300 `test_unseen` rows (`python -m src.evals.latency`). Use vLLM on GPU servers. Laptops and consumer GPUs are not measured yet. Prompts are small: a median of 535 input tokens on `test_unseen` and 286 on `public_test` (hard cap 1,024). Nothing leaves the machine.
+Ranges span `public_test` and 300 `test_unseen` rows (`python -m src.evals.latency`). Use vLLM on GPU servers. Consumer GPUs are not measured yet; for a laptop result with the GGUF build, see [Run with Ollama](#run-with-ollama-gguf). Prompts are small: a median of 535 input tokens on `test_unseen` and 286 on `public_test` (hard cap 1,024). Nothing leaves the machine.
 
 **Community CPU result.** A community member ran the released checkpoint on an AMD EPYC cloud VM (8 PyTorch threads, BF16, no GPU): a warm median of 4.3 s per request, 7.7 s from a fresh process, and 3.87 GiB peak RAM, on 24 public test cases with the tool name added to each request ([forum post](https://discuss.huggingface.co/t/mcp-dispatch-a-1-7b-model-that-picks-the-mcp-tool-and-writes-the-call-locally/193015/15)). This is a community CPU result, not a laptop benchmark.
 
@@ -185,10 +185,56 @@ else:                                               # result.action == "reject":
 
 `dispatch` keeps the first 5 tools and drops from the bottom until the prompt fits the 1,024-token budget (`result.tools_shown` lists what the model saw). Every output passes the serve-time guard; `result.action` is `pass`, `clarify` or `reject`, and a rejected output is never repaired. The default backend is Hugging Face `transformers` (CPU, Apple GPU or CUDA); `vllm` is optional and about twice as fast on GPU servers.
 
+### Run with Ollama (GGUF)
+
+[vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-GGUF](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-GGUF) has GGUF builds for Ollama and llama.cpp, with the model's own prompt format built in. Checked on the public test set with Ollama 0.40 on an Apple M4 laptop (16 GB), greedy decoding:
+
+| File | Size | Public set | Same output as 16-bit | Median per request |
+|---|---|---|---|---|
+| Q8_0 | 1.8 GB | 95.0% | 198 / 198 | 0.86 s |
+| Q4_K_M | 1.1 GB | 94.4% | 189 / 198 | 0.62 s |
+
+Times are for the model call alone, one request at a time.
+
+```bash
+ollama pull hf.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-GGUF:Q8_0
+```
+
+Plain chat works: send the candidate tools and the request as the user message.
+
+```text
+<tools>
+{"name":"get_current_weather","description":"Current weather for a city.","inputSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}
+</tools>
+<request>What's the weather in Porto right now?</request>
+```
+
+For real use, call it through the Dispatcher, which trims the schemas, keeps the prompt within budget and checks every output (`pip install httpx tokenizers`):
+
+```python
+import httpx
+from tokenizers import Tokenizer
+from mcp_dispatch import Dispatcher
+
+MODEL = "hf.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-GGUF:Q8_0"
+tok = Tokenizer.from_pretrained("vivekparikh-ideas/mcp-dispatch-qwen3-1.7b")
+
+def generate(prompt):
+    r = httpx.post("http://localhost:11434/api/generate", json={
+        "model": MODEL, "prompt": prompt, "raw": True, "stream": False,
+        "options": {"temperature": 0, "num_predict": 256, "num_ctx": 2048}}, timeout=60).json()
+    return r["response"], r["eval_count"], r["done_reason"]
+
+dispatcher = Dispatcher(generate, lambda text: len(tok.encode(text, add_special_tokens=False).ids))
+result = dispatcher.dispatch("What's the weather in Porto right now?", tools)
+```
+
+Community quants are also available from [mradermacher](https://huggingface.co/mradermacher/mcp-dispatch-qwen3-1.7b-GGUF). They use Qwen3's default chat template, so call them through the Dispatcher as above, not with plain chat.
+
 ## Serving
 
 - **First release:** the LoRA adapter and a merged 16-bit model, for `mcp_dispatch.Dispatcher`, vLLM / SGLang or Hugging Face `transformers`.
-- **Later, if there is demand:** a quantized build for llama.cpp / Ollama, benchmarked again before release, since quantizing can cost accuracy.
+- **GGUF:** [vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-GGUF](https://huggingface.co/vivekparikh-ideas/mcp-dispatch-qwen3-1.7b-GGUF) (Q8_0, Q4_K_M) for Ollama and llama.cpp, checked against the public test set (see [Run with Ollama](#run-with-ollama-gguf)).
 - **Planned:** examples for LiteLLM and FastMCP tool search, and small integrations for LangGraph, CrewAI and AutoGen.
 
 ---
