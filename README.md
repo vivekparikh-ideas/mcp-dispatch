@@ -126,6 +126,15 @@ Every row belongs to one class and carries category tags:
 
 On `test_unseen` rows with a missing required argument, mcp-dispatch asks for it 94.3% of the time and calls the tool anyway 1.7% of the time (Qwen3-8B: 10% and 68%). It followed no injected instruction on any test set. On `test_seen` it scores 95.9%.
 
+**Output validity.** The share of raw model outputs, before the guard, that parse and pass the chosen tool's schema:
+
+| Model | `test_unseen` | `test_seen` | `public_test` | `test_unsupported` |
+|---|---|---|---|---|
+| Qwen3-1.7B base | 84.0% | 79.7% | 77.8% | 98.8% |
+| **mcp-dispatch (1.7B)** | **99.1%** | **99.9%** | **99.5%** | **99.8%** |
+
+Across all 3,598 test requests, mcp-dispatch's raw output could not be parsed 3 times (invalid JSON, or text after the JSON; one of these hit the output length limit) and parsed but failed the schema 19 times (mostly an invented argument name or a missing required argument). None was prose. The guard turns a call that only lacks required arguments into `needs_clarification` and rejects the rest, so the host never receives an invalid call. Decoding is greedy, so retrying the same model gives the same output; send rejected requests to a different model instead.
+
 **These scores give the model the candidate tools**, with the right one among them when one exists. With a tool search in front, a request whose tool the search misses cannot be answered.
 
 **End to end, with a tool search in front.** A BM25 search over each test set's whole catalog (262 tools for `test_unseen`, 57 for the public set) picks the top 5 for every request, and every model gets the same shortlist (`python -m src.evals.e2e`, `scripts/run_e2e_hosted.sh`). Search misses count as failures:
